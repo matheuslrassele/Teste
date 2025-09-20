@@ -1,0 +1,111 @@
+import React, { useState } from 'react';
+
+export default function App() { const [rawText, setRawText] = useState(''); const [processedText, setProcessedText] = useState('');
+
+const examMap = { 'hemoglobina': 'Hb', 'hematócrito': 'Ht', 'leucócitos': 'Leuco', 'neutrófilos': 'Neu', 'eosinófilos': 'Eos', 'basófilos': 'Baso', 'linfócitos': 'Linf', 'monócitos': 'Mono', 'plaquetas': 'Plaq', 'creatinina': 'Cr', 'uréia': 'Ur', 'ureia': 'Ur', 'sódio': 'Na', 'sodio': 'Na', 'potássio': 'K', 'potassio': 'K', 'magnésio': 'Mg', 'magnesio': 'Mg', 'fósforo': 'P', 'fosforo': 'P', 'bnp': 'BNP', 'proteína c reativa': 'PCR', 'proteina c reativa': 'PCR', 'tp': 'TP', 'tempo de protrombina': 'TP', 'tt': 'TT', 'tempo de trombina': 'TT', 'tt-pa': 'TTPA', 'tt p a': 'TTPA', 'tempo de tromboplastina parcial ativada': 'TTPA', 'vancomicina': 'Vanco' };
+
+const blacklist = [/eritroc/i, /vcm/i, /hcm/i, /chcm/i, /rdw/i, /vpm/i];
+
+function parseValue(str) { const match = str.match(/[0-9]+([.,][0-9]+)?/); if (!match) return null; return match[0].replace('.', ','); }
+
+function processText() { if (!rawText.trim()) { setProcessedText(''); return; }
+
+const lines = rawText.split(/\r?\n/);
+const results = {};
+let gasometria = { tipo: '', valores: {} };
+
+for (let line of lines) {
+  line = line.trim();
+  if (!line) continue;
+
+  if (blacklist.some(rx => rx.test(line))) continue;
+
+  const lower = line.toLowerCase();
+  for (const key in examMap) {
+    if (lower.includes(key)) {
+      const abrev = examMap[key];
+      const val = parseValue(line);
+      if (!val) break;
+
+      if (abrev === 'TP') {
+        const tpVal = parseValue(line);
+        const ativ = (line.match(/(\d+%)/) || [])[0] || '';
+        const inr = (line.match(/inr[:\s]*([0-9\.,]+)/i) || [])[1] || '';
+        results['TP'] = `TP:${tpVal || ''}s${ativ ? ' (Ativ:' + ativ + (inr ? ', INR:' + inr.replace('.', ',') + ')' : ')') : ''}`;
+      } else if (abrev === 'TT') {
+        results['TT'] = `TT:${parseValue(line) || ''}`;
+      } else if (abrev === 'TTPA') {
+        const ttpaVal = parseValue(line);
+        const rel = (line.match(/rel[:\s]*([0-9\.,]+)/i) || [])[1] || '';
+        results['TTPA'] = `TTPA:${ttpaVal || ''}s${rel ? ' (rel.' + rel.replace('.', ',') + ')' : ''}`;
+      } else if (['pH','pCO2','pO2','SatO2','HCO3','BE','Lactato'].some(v => line.toLowerCase().includes(v.toLowerCase()))) {
+        // Gasometria
+        if (/venosa/i.test(line)) gasometria.tipo = 'venosa';
+        if (/arterial/i.test(line)) gasometria.tipo = 'arterial';
+        if (/ph/i.test(line)) gasometria.valores['pH'] = parseValue(line);
+        if (/pco2/i.test(line)) gasometria.valores['pCO₂'] = parseValue(line);
+        if (/po2/i.test(line)) gasometria.valores['pO₂'] = parseValue(line);
+        if (/sato2/i.test(line)) gasometria.valores['SatO₂'] = parseValue(line);
+        if (/hco3/i.test(line)) gasometria.valores['HCO₃⁻'] = parseValue(line);
+        if (/be/i.test(line)) gasometria.valores['BE'] = parseValue(line);
+        if (/lactato/i.test(line)) gasometria.valores['Lactato'] = parseValue(line);
+      } else {
+        results[abrev] = `${abrev}:${val}`;
+      }
+      break;
+    }
+  }
+}
+
+const order = [
+  'Hb','Ht','Leuco','Neu','Eos','Baso','Linf','Mono','Plaq','Cr','Ur','Na','K','Mg','P','BNP','PCR','TP','TT','TTPA'
+];
+
+let output = order.filter(o => results[o]).map(o => results[o]).join(' / ');
+
+if (gasometria.tipo || Object.keys(gasometria.valores).length > 0) {
+  const gOrder = ['pH','pCO₂','pO₂','SatO₂','HCO₃⁻','BE','Lactato'];
+  const gValues = gOrder.filter(k => gasometria.valores[k]).map(k => `${k}:${gasometria.valores[k]}`).join(' / ');
+  output += (output ? ' / ' : '') + `Gasometria ${gasometria.tipo || ''} – ${gValues}`;
+}
+
+setProcessedText(output);
+
+}
+
+function copyToClipboard() { navigator.clipboard.writeText(processedText); alert('Resultado copiado para a área de transferência'); }
+
+return ( <div className="min-h-screen bg-gray-50 p-6 font-sans"> <div className="max-w-3xl mx-auto bg-white rounded-xl shadow p-6"> <h1 className="text-xl font-semibold mb-4">Organizador de Exames</h1>
+
+<textarea
+      value={rawText}
+      onChange={e => setRawText(e.target.value)}
+      rows={10}
+      className="w-full border rounded p-2 mb-3"
+      placeholder="Cole aqui o texto bruto do PDF..."
+    />
+
+    <div className="flex gap-2 mb-6">
+      <button
+        onClick={processText}
+        className="px-4 py-2 rounded bg-blue-600 text-white"
+      >Processar</button>
+      <button
+        onClick={copyToClipboard}
+        className="px-4 py-2 rounded border"
+        disabled={!processedText}
+      >Copiar</button>
+    </div>
+
+    <textarea
+      value={processedText}
+      readOnly
+      rows={6}
+      className="w-full border rounded p-2 bg-gray-100"
+      placeholder="Aqui aparecerá o resumo organizado..."
+    />
+  </div>
+</div>
+
+); }
+
